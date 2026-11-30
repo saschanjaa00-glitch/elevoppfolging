@@ -1008,6 +1008,8 @@ export default function FaginnsiktView({ data, subtab = 'oversikt', onSubtabChan
           </div>
           <input
             type="text"
+            spellCheck={false}
+            autoComplete="off"
             placeholder="Søk etter fag..."
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}

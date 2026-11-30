@@ -14,13 +14,17 @@ import {
   getDisplayClassName,
   hasTalentProgramTag,
   isNorskSubject,
+  KROPPSOVING_EXEMPTION_TAG,
+  KROPPSOVING_EXEMPTION_TITLE,
   normalizeMatch,
   normalizeSubjectGroupKey,
   resolveClassFromSubjectLookup,
+  showsKroppsovingExemption,
+  subjectWithExemptionTag,
 } from '../studentInfoUtils'
 import { compareDateStrings, formatDateDdMmYyyy, parseFlexibleDate, todayDdMmYyyy, warningDateColorClass } from '../dateUtils'
 import { sanitizeFilenamePart } from '../securityUtils'
-import { meetsThreshold } from '../thresholdUtils'
+import { DEFAULT_ABSENCE_THRESHOLD, meetsThreshold } from '../thresholdUtils'
 import { annualHoursOf } from '../gradeAbsenceUtils'
 
 interface StudentListProps {
@@ -44,6 +48,9 @@ interface StudentListProps {
   sortByWarningCountDesc: boolean
   includeFravaerWarnings: boolean
   includeGrunnlagWarnings: boolean
+  // Only pupils with the ticked fritak types (either one when both are ticked)
+  onlySidemalExemption?: boolean
+  onlyKroppsovingExemption?: boolean
   showTotalAbsence?: boolean
   includeRInTotal?: boolean
   filterByTotalAbsence?: boolean
@@ -165,6 +172,8 @@ export default function StudentList({
   sortByWarningCountDesc,
   includeFravaerWarnings,
   includeGrunnlagWarnings,
+  onlySidemalExemption = false,
+  onlyKroppsovingExemption = false,
   showTotalAbsence = false,
   includeRInTotal = false,
   filterByTotalAbsence = false,
@@ -403,6 +412,7 @@ export default function StudentList({
           isAdult,
           programArea: matchedStudentInfo?.programArea,
           sidemalExemption: matchedStudentInfo?.sidemalExemption ?? false,
+          kroppsovingExemption: matchedStudentInfo?.kroppsovingExemption ?? false,
           intakePoints: matchedStudentInfo?.intakePoints ?? null,
           hasTalentProgram: hasTalentProgramTag(record.class, matchedStudentInfo?.programArea),
         })
@@ -425,6 +435,7 @@ export default function StudentList({
         if (!summary.programArea && matchedStudentInfo?.programArea) {
           summary.programArea = matchedStudentInfo.programArea
           summary.sidemalExemption = matchedStudentInfo.sidemalExemption
+          summary.kroppsovingExemption = matchedStudentInfo.kroppsovingExemption
           summary.intakePoints = matchedStudentInfo.intakePoints
           summary.hasTalentProgram = hasTalentProgramTag(record.class, matchedStudentInfo.programArea)
         }
@@ -566,6 +577,11 @@ export default function StudentList({
     studentSummaries.forEach(student => {
       if (student.subjects.length === 0) return
 
+      if (
+        (onlySidemalExemption || onlyKroppsovingExemption) &&
+        !((onlySidemalExemption && student.sidemalExemption) || (onlyKroppsovingExemption && student.kroppsovingExemption))
+      ) return
+
       if (!isMissingOverride && searchWords.length > 0 && !searchWords.every(w => student.navn.toLowerCase().includes(w))) {
         return
       }
@@ -663,6 +679,8 @@ export default function StudentList({
     sortByWarningCountDesc,
     includeFravaerWarnings,
     includeGrunnlagWarnings,
+    onlySidemalExemption,
+    onlyKroppsovingExemption,
   ])
 
   const getKontaktlaererForStudent = (student: StudentAbsenceSummary) => {
@@ -885,7 +903,10 @@ export default function StudentList({
 
         // Fritak sidemål chip per subject
         if (student.sidemalExemption && isNorskSubject(subjectEntry.subject)) {
-          chip('Fritak sidemål', subjectRowX, subY, [209, 250, 229], [6, 95, 70], true, 7.5)
+          subjectRowX += chip('Fritak sidemål', subjectRowX, subY, [209, 250, 229], [6, 95, 70], true, 7.5)
+        }
+        if (showsKroppsovingExemption(subjectEntry.subject, student.kroppsovingExemption)) {
+          chip(KROPPSOVING_EXEMPTION_TAG, subjectRowX, subY, [209, 250, 229], [6, 95, 70], true, 7.5)
         }
 
         subY += 5
@@ -994,7 +1015,7 @@ export default function StudentList({
                       right: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
                     },
                     children: [
-                      new Paragraph({ children: [new TextRun({ text: `${subjectEntry.subject}${teacherText}`, bold: true })] }),
+                      new Paragraph({ children: [new TextRun({ text: `${subjectWithExemptionTag(subjectEntry.subject, subjectEntry.showKroppsovingExemption)}${teacherText}`, bold: true })] }),
                       new Paragraph({ text: infoText }),
                       new Paragraph({ text: warningText }),
                       new Paragraph({ text: '' }),
@@ -1377,7 +1398,7 @@ export default function StudentList({
           student.navn,
           student.className,
           kontaktlaerer,
-          sub.subject,
+          subjectWithExemptionTag(sub.subject, student.kroppsovingExemption),
           teacher,
           sub.percentageAbsence,
           fravaerVarsler ? 'Ja' : 'Nei',
@@ -1413,7 +1434,7 @@ export default function StudentList({
         if (sub.percentageAbsence >= 15) {
           absCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC7CE' } }
           absCell.font = { size: 10, name: 'Calibri', color: { argb: 'FF9C0006' } }
-        } else if (sub.percentageAbsence >= 7.5) {
+        } else if (sub.percentageAbsence >= DEFAULT_ABSENCE_THRESHOLD) {
           absCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } }
           absCell.font = { size: 10, name: 'Calibri', color: { argb: 'FF7F6003' } }
         }
@@ -1427,7 +1448,7 @@ export default function StudentList({
         // Alternate row shading
         if (rowIndex % 2 === 0) {
           dataRow.eachCell((cell, colNumber) => {
-            if (colNumber !== 6 || sub.percentageAbsence < 7.5) {
+            if (colNumber !== 6 || sub.percentageAbsence < DEFAULT_ABSENCE_THRESHOLD) {
               if (!cell.fill || (cell.fill as {type: string}).type === 'pattern' && (cell.fill as {fgColor?: {argb?: string}}).fgColor?.argb === 'FFFFFFFF') {
                 cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }
               }
@@ -1551,7 +1572,7 @@ export default function StudentList({
         student.subjects.forEach(sub => {
           const teacher = resolveTeacher(sub.subject, sub.teacher ?? '').trim()
           const varselInfo = sub.warnings.length > 0 ? formatWarningSummary(sub.warnings) : ''
-          populatedRows.push([student.navn, student.className, sub.subject, teacher, '', '', '', varselInfo ? 'Ja' : '', '', ''])
+          populatedRows.push([student.navn, student.className, subjectWithExemptionTag(sub.subject, student.kroppsovingExemption), teacher, '', '', '', varselInfo ? 'Ja' : '', '', ''])
         })
       })
     }
@@ -1818,7 +1839,7 @@ export default function StudentList({
     allSubjectEntries.forEach(subjectEntry => {
       const resolvedTeacherPdf = resolveTeacher(subjectEntry.subject, subjectEntry.teacher)
       const teacherText = resolvedTeacherPdf ? ` (Lærer: ${resolvedTeacherPdf})` : ''
-      const headerLines = doc.splitTextToSize(`${subjectEntry.subject}${teacherText}`, usableW - 6)
+      const headerLines = doc.splitTextToSize(`${subjectWithExemptionTag(subjectEntry.subject, subjectEntry.showKroppsovingExemption)}${teacherText}`, usableW - 6)
       const headerLineCount = Array.isArray(headerLines) ? headerLines.length : 1
       const sidemalText = subjectEntry.showSidemalExemption && isNorskSubject(subjectEntry.subject)
         ? '   |   Fritak sidemål'
@@ -1949,6 +1970,7 @@ export default function StudentList({
       warningCount: number
       warnings: Array<{ warningType: string; sentDate: string }>
       showSidemalExemption: boolean
+      showKroppsovingExemption: boolean
     }>()
     studentRecords.forEach(r => {
       const key = `${normalizeMatch(r.subject)}::${normalizeMatch(r.subjectGroup)}`
@@ -1972,6 +1994,7 @@ export default function StudentList({
           warningCount,
           warnings,
           showSidemalExemption: matchedStudentInfo?.sidemalExemption ?? false,
+          showKroppsovingExemption: matchedStudentInfo?.kroppsovingExemption ?? false,
         })
       }
     })
@@ -2037,7 +2060,7 @@ export default function StudentList({
                   },
                   children: [
                     new Paragraph({
-                      children: [new TextRun({ text: `${subjectEntry.subject}${teacherText}`, bold: true })],
+                      children: [new TextRun({ text: `${subjectWithExemptionTag(subjectEntry.subject, subjectEntry.showKroppsovingExemption)}${teacherText}`, bold: true })],
                     }),
                     new Paragraph({ text: infoText }),
                     new Paragraph({ text: warningText }),
@@ -2513,6 +2536,14 @@ export default function StudentList({
                               {student.sidemalExemption && isNorskSubject(subjectEntry.subject) && (
                                 <span className="w-fit px-2 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800">
                                   Fritak sidemål
+                                </span>
+                              )}
+                              {showsKroppsovingExemption(subjectEntry.subject, student.kroppsovingExemption) && (
+                                <span
+                                  className="w-fit px-2 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800"
+                                  title={KROPPSOVING_EXEMPTION_TITLE}
+                                >
+                                  {KROPPSOVING_EXEMPTION_TAG}
                                 </span>
                               )}
                             </div>

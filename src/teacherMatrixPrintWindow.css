@@ -108,6 +108,13 @@ tbody tr.few th.teacher, tbody tr.few td.mark {
   margin-left: 3mm;
   font-size: 9pt;
 }
+.copy-warning {
+  margin: 0 2mm 0 1.5mm;
+  font-size: 7.5pt;
+  font-style: italic;
+  color: #7a4a00;
+  cursor: help;
+}
 .schedule-table .schedule-time {
   width: 16mm;
   vertical-align: middle;

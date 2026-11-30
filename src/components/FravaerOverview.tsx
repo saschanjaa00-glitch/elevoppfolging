@@ -187,6 +187,8 @@ export default function FravaerOverview({ data, groupBy, threshold = 0 }: Props)
       <div className="mb-4">
         <input
           type="text"
+          spellCheck={false}
+          autoComplete="off"
           placeholder={`Søk etter ${groupBy === 'fag' ? 'fag' : 'lærer'}...`}
           value={searchTerm}
           onChange={e => setSearchTerm(e.target.value)}

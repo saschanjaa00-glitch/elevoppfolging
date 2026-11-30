@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, AlertCircle } from 'lucide-react'
 import { resolveTeacher } from './teacherUtils'
-import { meetsThreshold } from './thresholdUtils'
+import { DEFAULT_ABSENCE_THRESHOLD, meetsThreshold } from './thresholdUtils'
 import { sanitizeFilenamePart } from './securityUtils'
 import { printTeacherMatrix } from './teacherMatrixPrint'
 import {
@@ -13,9 +13,12 @@ import {
   getDisplayClassName,
   getSortNameParts,
   isNorskSubject,
+  KROPPSOVING_EXEMPTION_TAG,
   normalizeMatch,
   normalizeSubjectGroupKey,
   resolveClassFromSubjectLookup,
+  showsKroppsovingExemption,
+  subjectWithExemptionTag,
 } from './studentInfoUtils'
 import { compareDateStrings, formatDateDdMmYyyy, parseFlexibleDate, todayDdMmYyyy } from './dateUtils'
 import DatePicker, { registerLocale } from 'react-datepicker'
@@ -113,7 +116,7 @@ function App() {
 
   const [selectedClasses, setSelectedClasses] = useState<string[]>([])
   const [presets, setPresets] = useState<PresetRecord[]>([])
-  const [absenceThreshold, setAbsenceThreshold] = useState<number>(5)
+  const [absenceThreshold, setAbsenceThreshold] = useState<number>(DEFAULT_ABSENCE_THRESHOLD)
   const [thresholdEnabled, setThresholdEnabled] = useState<boolean>(true)
   const [showTotalAbsence, setShowTotalAbsence] = useState<boolean>(false)
   const [includeRInTotal, setIncludeRInTotal] = useState<boolean>(false)
@@ -154,6 +157,8 @@ function App() {
   const [warningCountFilterEnabled, setWarningCountFilterEnabled] = useState<boolean>(false)
   const [warningCountThreshold, setWarningCountThreshold] = useState<number>(3)
   const [sortByWarningCountDesc, setSortByWarningCountDesc] = useState<boolean>(false)
+  const [onlySidemalExemption, setOnlySidemalExemption] = useState<boolean>(false)
+  const [onlyKroppsovingExemption, setOnlyKroppsovingExemption] = useState<boolean>(false)
   const [includeFravaerWarnings, setIncludeFravaerWarnings] = useState<boolean>(true)
   const [includeGrunnlagWarnings, setIncludeGrunnlagWarnings] = useState<boolean>(true)
   const [fullRapport, setFullRapport] = useState<boolean>(false)
@@ -167,6 +172,7 @@ function App() {
   } | null>(null)
   const studentInfoLookup = useMemo(() => createStudentInfoLookup(data.studentInfo), [data.studentInfo])
   const hasPhoneData = useMemo(() => data.studentInfo.some(info => Boolean(info.phone)), [data.studentInfo])
+  const hasStudentInfo = data.studentInfo.length > 0
 
   const groupOptions = useMemo(() => {
     const formatTeacherShort = (fullName: string): string => {
@@ -579,6 +585,7 @@ function App() {
       warningCount: number
       warnings: Array<{ warningType: string; sentDate: string }>
       showSidemalExemption: boolean
+      showKroppsovingExemption: boolean
     }>()
 
     studentRecords.forEach(record => {
@@ -597,6 +604,7 @@ function App() {
           warningCount: warnings.length,
           warnings,
           showSidemalExemption: matchedStudentInfo?.sidemalExemption ?? false,
+          showKroppsovingExemption: matchedStudentInfo?.kroppsovingExemption ?? false,
         })
       }
     })
@@ -680,7 +688,7 @@ function App() {
                       right: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
                     },
                     children: [
-                      new Paragraph({ children: [new TextRun({ text: `${subject.subject}${teacherText}`, bold: true })] }),
+                      new Paragraph({ children: [new TextRun({ text: `${subjectWithExemptionTag(subject.subject, subject.showKroppsovingExemption)}${teacherText}`, bold: true })] }),
                       new Paragraph({ text: infoText }),
                       new Paragraph({ text: warningText }),
                       new Paragraph({ text: '' }),
@@ -1160,6 +1168,7 @@ function App() {
             const resolvedTeacher = resolveTeacher(subject.subject, subject.teacher)
             const teacherLabel = compactTeacherLabel(resolvedTeacher)
             const shortSubject = truncateSubjectLabel(subject.subject)
+              + (showsKroppsovingExemption(subject.subject, subject.showKroppsovingExemption) ? ` (${KROPPSOVING_EXEMPTION_TAG})` : '')
             const subjectPrefix = `${shortSubject}${teacherLabel ? ` (${teacherLabel})` : ''}: `
             const missingVgDates = [...subject.warnings]
               .filter(w => isManglendeVurderingWarning(w.warningType))
@@ -1834,6 +1843,8 @@ function App() {
                           <span className="text-sm font-medium text-slate-700">Velg gruppe</span>
                           <input
                             type="text"
+                            spellCheck={false}
+                            autoComplete="off"
                             value={gruppelisteSearch}
                             onChange={e => setGruppelisteSearch(e.target.value)}
                             placeholder="Søk på faggruppe eller fagnavn…"
@@ -1969,6 +1980,8 @@ function App() {
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
+                          spellCheck={false}
+                          autoComplete="off"
                           placeholder="Navn..."
                           value={studentSearchInput}
                           onChange={e => {
@@ -1999,6 +2012,8 @@ function App() {
                         </label>
                         <input
                           type="text"
+                          spellCheck={false}
+                          autoComplete="off"
                           placeholder="Søk navn..."
                           value={kontaktlaererSearch}
                           onChange={e => setKontaktlaererSearch(e.target.value)}
@@ -2026,6 +2041,8 @@ function App() {
                         </label>
                         <input
                           type="text"
+                          spellCheck={false}
+                          autoComplete="off"
                           placeholder="Søk navn..."
                           value={faglaererSearch}
                           onChange={e => setFaglaererSearch(e.target.value)}
@@ -2255,6 +2272,34 @@ function App() {
                           </label>
                         </div>
                       </div>
+
+                      <div className="space-y-2" title={hasStudentInfo ? undefined : 'Krever elevfil'}>
+                        <label className={`block text-sm font-medium ${hasStudentInfo ? 'text-slate-900' : 'text-slate-400'}`}>
+                          Fritak
+                        </label>
+                        <div className={`flex items-center gap-3 text-sm whitespace-nowrap ${hasStudentInfo ? 'text-slate-700' : 'text-slate-400'}`}>
+                          <label className="inline-flex h-10 items-center gap-2 px-1">
+                            <input
+                              type="checkbox"
+                              checked={hasStudentInfo && onlySidemalExemption}
+                              onChange={e => setOnlySidemalExemption(e.currentTarget.checked)}
+                              disabled={!hasStudentInfo}
+                              className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                            />
+                            Sidemål
+                          </label>
+                          <label className="inline-flex h-10 items-center gap-2 px-1">
+                            <input
+                              type="checkbox"
+                              checked={hasStudentInfo && onlyKroppsovingExemption}
+                              onChange={e => setOnlyKroppsovingExemption(e.currentTarget.checked)}
+                              disabled={!hasStudentInfo}
+                              className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                            />
+                            Kroppsøving
+                          </label>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Secondary actions */}
@@ -2374,6 +2419,8 @@ function App() {
                       sortByWarningCountDesc={sortByWarningCountDesc}
                       includeFravaerWarnings={includeFravaerWarnings}
                       includeGrunnlagWarnings={includeGrunnlagWarnings}
+                      onlySidemalExemption={hasStudentInfo && onlySidemalExemption}
+                      onlyKroppsovingExemption={hasStudentInfo && onlyKroppsovingExemption}
                       showTotalAbsence={hasTotalAbsenceData && showTotalAbsence}
                       includeRInTotal={hasRAbsenceData && showTotalAbsence && includeRInTotal}
                       filterByTotalAbsence={hasTotalAbsenceData && showTotalAbsence && filterByTotalAbsence}

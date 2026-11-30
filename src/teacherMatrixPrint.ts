@@ -715,6 +715,12 @@ function printTableButtonHtml(tableId: string): string {
   return `<button type="button" data-action="print-table" data-table="${tableId}">Skriv ut tabell</button>`
 }
 
+// Copied tables contain names; Windows clipboard history/sync can upload them to the user's Microsoft account.
+function copyTableButtonHtml(tableId: string): string {
+  return `<button type="button" data-action="copy-table" data-table="${tableId}">Kopier tabell</button>`
+    + '<span class="copy-warning" title="Windows: Innstillinger → System → Utklippstavle → slå av synkronisering på tvers av enheter">⚠ Med utklippstavlesynkronisering i Windows kan kopiert innhold havne i skyen</span>'
+}
+
 function buildDiscussionScheduleHtml(
   schedule: DiscussionSchedule,
   anonymization: AnonymizationMap | null
@@ -810,7 +816,7 @@ function buildDiscussionScheduleHtml(
       <p class="meta">Rommene følger rådgiverne. Planen bruker færrest mulige tidsluker, fordeler klassene jevnt og minimerer lærerkonflikter vektet etter antall elever.</p>
       ${warnings}
       <div class="no-print copy-row">
-        <button type="button" data-action="copy-table" data-table="discussion-schedule-table">Kopier tabell</button>
+        ${copyTableButtonHtml('discussion-schedule-table')}
         <button type="button" data-action="export-excel" data-table="discussion-schedule-table" data-filename="tidsplan_klasselaererrad">Last ned Excel</button>
         ${printTableButtonHtml('discussion-schedule-table')}
         <label class="toggle-option"><input type="checkbox" data-action="toggle-collisions"> Vis kollisjoner</label>
@@ -838,7 +844,7 @@ function buildDiscussionScheduleHtml(
           : ''
       }</p>
       <div class="no-print copy-row">
-        <button type="button" data-action="copy-table" data-table="teacher-schedule-table">Kopier tabell</button>
+        ${copyTableButtonHtml('teacher-schedule-table')}
         <button type="button" data-action="export-excel" data-table="teacher-schedule-table" data-filename="laererfordeling_tidsluke">Last ned Excel</button>
         ${printTableButtonHtml('teacher-schedule-table')}
         <label class="toggle-option"><input type="checkbox" data-action="toggle-parentheses" data-table="teacher-schedule-table"> Vis tall i parentes</label>
@@ -884,7 +890,7 @@ function buildTeacherMeetingOverviewHtml(
       <h3 class="schedule-subtitle">Møteoversikt per lærer</h3>
       <p class="meta">Klassen læreren skal møte i hver tidsluke. Siste kolonne viser totalt antall møter læreren skal delta på.</p>
       <div class="no-print copy-row">
-        <button type="button" data-action="copy-table" data-table="teacher-meeting-table">Kopier tabell</button>
+        ${copyTableButtonHtml('teacher-meeting-table')}
         <button type="button" data-action="export-excel" data-table="teacher-meeting-table" data-filename="moteoversikt_laerere">Last ned Excel</button>
         ${printTableButtonHtml('teacher-meeting-table')}
         <label class="toggle-option"><input type="checkbox" data-action="toggle-meeting-counts"> Vis antall elever</label>
@@ -1055,9 +1061,10 @@ export function buildTeacherMatrixHtml(
     .join('')
 
   return `<!DOCTYPE html>
-<html lang="nb">
+<html lang="nb" translate="no">
 <head>
 <meta charset="utf-8" />
+<meta name="google" content="notranslate" />
 <title>${title} – ${escapeHtml(todayDdMmYyyy())}</title>
 <link rel="stylesheet" href="${escapeHtml(printWindowCssUrl)}" />
 </head>

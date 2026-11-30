@@ -9,6 +9,7 @@ import {
   resolveClassFromSubjectLookup,
 } from '../studentInfoUtils'
 import { meetsThreshold } from '../thresholdUtils'
+import { todayDdMmYyyy } from '../dateUtils'
 import FravaerOverview from './FravaerOverview'
 
 interface Props {
@@ -753,8 +754,8 @@ export default function InnsiktView({ data, threshold }: Props) {
 
     drawDistributionRow()
 
-    const safeName = teacher.name.replace(/[<>:"/\\|?*]+/g, '_')
-    doc.save(`innsikt-${safeName}.pdf`)
+    // No teacher name in the file name: it would end up in the browser's download history.
+    doc.save(`laererinnsikt_${todayDdMmYyyy()}.pdf`)
   }
 
   const showWarningColumns = termMode !== 'compare'
@@ -996,6 +997,8 @@ export default function InnsiktView({ data, threshold }: Props) {
           )}
           <input
             type="text"
+            spellCheck={false}
+            autoComplete="off"
             placeholder="Søk etter lærer..."
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}

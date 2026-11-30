@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import * as XLSX from 'xlsx'
 import type { DataStore } from '../types'
+import { describeSpreadsheetError, downloadXlsx } from '../spreadsheetIO'
 import {
   type ParsedExamRow,
   parseExamFile,
@@ -160,10 +160,7 @@ function AggTable({ rows, columns, exportName }: { rows: AggRow[]; columns: AggC
   const exportExcel = () => {
     if (visible.length === 0) return
     const aoa = [columns.map(c => c.label), ...visible.map(r => columns.map(c => c.display(r)))]
-    const ws = XLSX.utils.aoa_to_sheet(aoa)
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, exportName)
-    XLSX.writeFile(wb, `${exportName.toLowerCase()}.xlsx`)
+    void downloadXlsx([{ name: exportName, rows: aoa }], `${exportName.toLowerCase()}.xlsx`)
   }
 
   return (
@@ -206,6 +203,8 @@ function AggTable({ rows, columns, exportName }: { rows: AggRow[]; columns: AggC
               <th key={col.key} className="py-1 pr-4">
                 <input
                   type="search"
+                  spellCheck={false}
+                  autoComplete="off"
                   value={filters[col.key] ?? ''}
                   onChange={e => setFilter(col.key, e.currentTarget.value)}
                   placeholder="Filtrer…"
@@ -355,10 +354,7 @@ export default function EksamenView({ data, rows, fileName, onParsed }: EksamenV
       ['Elev', 'Klasse', 'Fag', 'T2 / Standpunkt', 'Eksamen', 'Endring'],
       ...visibleRows.map(r => [r.navn, r.klasse || 'NUS', r.subject || r.subjectGroup, r.standpunkt || '', formatExamGrade(r), formatDelta(gradeDelta(r))]),
     ]
-    const ws = XLSX.utils.aoa_to_sheet(aoa)
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Eksamen')
-    XLSX.writeFile(wb, 'eksamen.xlsx')
+    void downloadXlsx([{ name: 'Eksamen', rows: aoa }], 'eksamen.xlsx')
   }
 
   const exportPdf = async () => {
@@ -521,8 +517,8 @@ export default function EksamenView({ data, rows, fileName, onParsed }: EksamenV
       if (parsed.filter(r => !r.noExam).length === 0) {
         setError('Ingen eksamenskarakterer ble funnet i filen.')
       }
-    } catch {
-      setError('Feil ved lesing av fil')
+    } catch (err) {
+      setError(describeSpreadsheetError(err, 'Feil ved lesing av fil'))
     }
   }
 
@@ -559,7 +555,7 @@ export default function EksamenView({ data, rows, fileName, onParsed }: EksamenV
         <p className="text-sm text-slate-600 mb-3">Dra og slipp filen her, eller velg en fil nedenfor.</p>
         <input
           type="file"
-          accept=".xlsx,.xls,.csv"
+          accept=".xlsx,.csv"
           onChange={e => {
             void handleFile(e.currentTarget.files?.[0] ?? null)
             e.currentTarget.value = ''
@@ -716,6 +712,8 @@ export default function EksamenView({ data, rows, fileName, onParsed }: EksamenV
                   <th key={col.key} className="py-1 pr-4">
                     <input
                       type="search"
+                      spellCheck={false}
+                      autoComplete="off"
                       value={filters[col.key]}
                       onChange={e => setFilter(col.key, e.currentTarget.value)}
                       placeholder="Filtrer…"

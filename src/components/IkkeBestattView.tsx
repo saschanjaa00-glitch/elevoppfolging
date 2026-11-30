@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import * as XLSX from 'xlsx'
 import type { DataStore } from '../types'
+import { describeSpreadsheetError, downloadXlsx } from '../spreadsheetIO'
 import {
   type ParsedExamRow,
   parseExamFile,
@@ -198,10 +198,7 @@ export default function IkkeBestattView({ data, rows, fileName, onParsed }: Ikke
       ['Elev', 'Klasse', 'Telefon', 'Fag', 'T2 / Standpunkt', ...(usingFallback ? [] : ['Eksamen'])],
       ...visibleRows.map(r => [r.navn, r.klasse || 'NUS', r.telefon || '', r.subject || r.subjectGroup, r.standpunkt || '', ...(usingFallback ? [] : [formatExamGrade(r)])]),
     ]
-    const ws = XLSX.utils.aoa_to_sheet(aoa)
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Ikke bestått')
-    XLSX.writeFile(wb, 'ikke-bestatt.xlsx')
+    void downloadXlsx([{ name: 'Ikke bestått', rows: aoa }], 'ikke-bestatt.xlsx')
   }
 
   const exportPdf = async () => {
@@ -367,8 +364,8 @@ export default function IkkeBestattView({ data, rows, fileName, onParsed }: Ikke
       if (parsed.filter(isIkkeBestatt).length === 0) {
         setError('Ingen elever med ikke bestått ble funnet i filen.')
       }
-    } catch {
-      setError('Feil ved lesing av fil')
+    } catch (err) {
+      setError(describeSpreadsheetError(err, 'Feil ved lesing av fil'))
     }
   }
 
@@ -412,7 +409,7 @@ export default function IkkeBestattView({ data, rows, fileName, onParsed }: Ikke
         <p className="text-sm text-slate-600 mb-3">Dra og slipp filen her, eller velg en fil nedenfor.</p>
         <input
           type="file"
-          accept=".xlsx,.xls,.csv"
+          accept=".xlsx,.csv"
           onChange={e => {
             void handleFile(e.currentTarget.files?.[0] ?? null)
             e.currentTarget.value = ''
@@ -570,6 +567,8 @@ export default function IkkeBestattView({ data, rows, fileName, onParsed }: Ikke
                   <th key={col.key} className="py-1 pr-4">
                     <input
                       type="search"
+                      spellCheck={false}
+                      autoComplete="off"
                       value={filters[col.key]}
                       onChange={e => setFilter(col.key, e.currentTarget.value)}
                       placeholder="Filtrer…"

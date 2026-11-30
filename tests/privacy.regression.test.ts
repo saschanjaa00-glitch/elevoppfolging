@@ -26,6 +26,7 @@ describe('privacy regression tests', () => {
         isAdult: false,
         programArea: 'ST',
         sidemalExemption: false,
+        kroppsovingExemption: false,
         intakePoints: null,
       },
     ])

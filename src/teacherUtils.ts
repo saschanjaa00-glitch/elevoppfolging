@@ -1,5 +1,10 @@
-const TOPPIDRETT_SUBJECTS = new Set(['toppidrett 1', 'toppidrett 2', 'toppidrett 3'])
+// Toppidrett 1–3 (IDR3001–3003 / IDR3013–3015) and Toppidrett og prestasjonsutvikling 2–3 (IDRPF08/09):
+// the teacher depends on the pupil's sport, so the timetable teacher is not meaningful.
+const TOPPIDRETT_SUBJECT_RE = /^toppidrett( og prestasjonsutvikling)? [1-3]$/
+
+export const isToppidrettSubject = (subjectName: string): boolean =>
+  TOPPIDRETT_SUBJECT_RE.test(subjectName.toLowerCase().trim().replace(/\s+/g, ' '))
 
 export function resolveTeacher(subjectName: string, teacher: string): string {
-  return TOPPIDRETT_SUBJECTS.has(subjectName.toLowerCase().trim()) ? 'Avhenger av idrett' : teacher
+  return isToppidrettSubject(subjectName) ? 'Avhenger av idrett' : teacher
 }

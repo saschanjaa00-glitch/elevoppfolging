@@ -7,9 +7,12 @@ import {
   createStudentInfoLookup,
   findStudentInfoInLookup,
   isNorskSubject,
+  KROPPSOVING_EXEMPTION_TAG,
+  KROPPSOVING_EXEMPTION_TITLE,
   normalizeMatch,
   normalizeSubjectGroupKey,
   resolveClassFromSubjectLookup,
+  showsKroppsovingExemption,
 } from '../studentInfoUtils'
 import { compareDateStrings, formatDateDdMmYyyy, warningDateColorClass } from '../dateUtils'
 
@@ -248,6 +251,16 @@ export default function StudentDetail({
                 <div className="mt-1.5">
                   <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
                     Fritak sidemål
+                  </span>
+                </div>
+              )}
+              {showsKroppsovingExemption(subject, studentInfo?.kroppsovingExemption) && (
+                <div className="mt-1.5">
+                  <span
+                    className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700"
+                    title={KROPPSOVING_EXEMPTION_TITLE}
+                  >
+                    {KROPPSOVING_EXEMPTION_TAG}
                   </span>
                 </div>
               )}

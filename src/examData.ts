@@ -1,7 +1,7 @@
-import * as XLSX from 'xlsx'
 import type { DataStore } from './types'
 import { normalizeSubjectGroupKey } from './studentInfoUtils'
 import { fagkodeLookup } from './fagkodeLookup'
+import { readSpreadsheetFile } from './spreadsheetIO'
 
 export interface ParsedExamRow {
   navn: string
@@ -146,9 +146,7 @@ const isFinalGrade = (g: { halvår?: string; assessmentType?: string }): boolean
 // student's standpunkt grade (Halvår 2, type Standpunkt/Halvår) and class from
 // the imported data set.
 export async function parseExamFile(file: File, data: DataStore): Promise<ParsedExamRow[]> {
-  const buffer = await file.arrayBuffer()
-  const wb = XLSX.read(buffer)
-  const sheet = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]) as Record<string, any>[]
+  const { rows: sheet } = await readSpreadsheetFile(file)
 
   // Standpunkt grade per student+subject, name-order independent.
   // Indexed both by fagkode and by base subject name, so an oral exam with a

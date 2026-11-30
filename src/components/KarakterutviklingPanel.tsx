@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState, type RefObject } from 'react'
-import * as XLSX from 'xlsx'
 import { ChevronDown, ChevronRight, Upload, X, Expand } from 'lucide-react'
 import type { AbsenceRecord, GradeRecord, StudentGender, StudentInfoRecord } from '../types'
 import { getFagnavn } from '../fagkodeLookup'
+import { readSpreadsheetFile } from '../spreadsheetIO'
+import { todayDdMmYyyy } from '../dateUtils'
 import {
   buildStudentClassKey,
   createAbsenceSubjectClassLookup,
@@ -63,9 +64,7 @@ const getRowValue = (row: Record<string, unknown>, aliases: string[]): string =>
 }
 
 const parseGradeFile = async (file: File): Promise<GradeRecord[]> => {
-  const buffer = await file.arrayBuffer()
-  const workbook = XLSX.read(buffer)
-  const sheet = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]) as Record<string, unknown>[]
+  const { rows: sheet } = await readSpreadsheetFile(file)
 
   const parsed = sheet
     .map(row => ({
@@ -688,6 +687,9 @@ export default function KarakterutviklingPanel({ baseGrades, studentInfo, absenc
     [filterText]
   )
 
+  // Graph downloads: subject view keeps the subject, teacher view must not put the teacher's name in the file name.
+  const graphFileLabel = (rowLabel: string) => (viewMode === 'subject' ? normalizeHeader(rowLabel) : 'laerer')
+
   const filteredRows = useMemo(() => {
     if (!normalizedFilter) return rows
     return rows.filter(row =>
@@ -892,7 +894,9 @@ export default function KarakterutviklingPanel({ baseGrades, studentInfo, absenc
       })
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
-      link.download = `karakterutvikling-${viewMode}-${normalizedFilter || 'alle'}.xlsx`
+      // Teacher names (row labels or filter text in teacher view) are kept out of file names.
+      const filterPart = viewMode === 'subject' && normalizedFilter ? `-${normalizedFilter}` : ''
+      link.download = `karakterutvikling-${viewMode}${filterPart}_${todayDdMmYyyy()}.xlsx`
       link.click()
       URL.revokeObjectURL(link.href)
     })
@@ -1098,7 +1102,7 @@ export default function KarakterutviklingPanel({ baseGrades, studentInfo, absenc
             id="karakterutvikling-upload"
             type="file"
             multiple
-            accept=".xlsx,.xls,.csv"
+            accept=".xlsx,.csv"
             onChange={e => handleFileImport(e.currentTarget.files)}
             className="hidden"
           />
@@ -1107,7 +1111,7 @@ export default function KarakterutviklingPanel({ baseGrades, studentInfo, absenc
             <p className="font-medium text-slate-900">
               {loading ? 'Laster opp...' : 'Klikk for å velge karakterfiler eller dra dem hit'}
             </p>
-            <p className="text-sm text-slate-600 mt-1">XLSX-, XLS- eller CSV-filer</p>
+            <p className="text-sm text-slate-600 mt-1">XLSX- eller CSV-filer</p>
           </label>
         </div>
 
@@ -1127,6 +1131,8 @@ export default function KarakterutviklingPanel({ baseGrades, studentInfo, absenc
           </button>
           <input
             type="text"
+            spellCheck={false}
+            autoComplete="off"
             value={filterText}
             onChange={e => {
               setFilterText(e.currentTarget.value)
@@ -1447,7 +1453,7 @@ export default function KarakterutviklingPanel({ baseGrades, studentInfo, absenc
                                     title: `${displayRowLabel} - Halvår 2`,
                                     labels: h2Labels,
                                     series: h2Series,
-                                    fileBase: `karakterutvikling-${normalizeHeader(row.label)}-h2`,
+                                    fileBase: `karakterutvikling-${graphFileLabel(row.label)}-h2_${todayDdMmYyyy()}`,
                                   })}
                                   className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 text-xs text-slate-700 hover:bg-slate-50"
                                 >
@@ -1466,7 +1472,7 @@ export default function KarakterutviklingPanel({ baseGrades, studentInfo, absenc
                                     title: `${displayRowLabel} - Halvår 1 og 2`,
                                     labels: termLabels,
                                     series: termSeries,
-                                    fileBase: `karakterutvikling-${normalizeHeader(row.label)}-h1-h2`,
+                                    fileBase: `karakterutvikling-${graphFileLabel(row.label)}-h1-h2_${todayDdMmYyyy()}`,
                                     xAxisLabelFilter: (l: string) => l.endsWith(' H2'),
                                   })}
                                   className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 text-xs text-slate-700 hover:bg-slate-50"

@@ -42,6 +42,8 @@ export interface StudentInfoRecord {
   gender: StudentGender | null
   programArea: string
   sidemalExemption: boolean
+  // Content in the Elevfil column "Fritak i kroppsøving"
+  kroppsovingExemption: boolean
   intakePoints: number | null
   phone?: string
 }
@@ -69,6 +71,7 @@ export interface StudentAbsenceSummary {
   isAdult: boolean
   programArea?: string
   sidemalExemption: boolean
+  kroppsovingExemption: boolean
   intakePoints: number | null
   hasTalentProgram: boolean
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import * as XLSX from 'xlsx'
 import type { DataStore, GradeRecord } from '../types'
+import { describeSpreadsheetError, downloadXlsx, objectsToRows, readSpreadsheetFile, type SheetData } from '../spreadsheetIO'
 import {
   buildStudentClassKey,
   createAbsenceSubjectClassLookup,
@@ -263,27 +263,12 @@ export default function HoyestSnittView({ data }: Props) {
 
   const handleExportExcel = () => {
     if (activeRows.length === 0) return
-
-    const exportRows = activeRows.map((row, index) => ({
-      Rangering: index + 1,
-      Elev: row.name,
-      Klasse: row.className,
-      'Snitt T2': Number(row.average.toFixed(2)),
-      'Karakterer T2': row.grades.map(grade => `${grade.subject}: ${grade.grade}`).join(' | '),
-    }))
-
-    const workbook = XLSX.utils.book_new()
-    const worksheet = XLSX.utils.json_to_sheet(exportRows)
-    XLSX.utils.book_append_sheet(workbook, worksheet, activeSheetName)
-    XLSX.writeFile(workbook, activeExportFile)
+    void downloadXlsx([{ name: activeSheetName, rows: objectsToRows(toExportRows(activeRows)) }], activeExportFile)
   }
 
   const handleExportUploaded = (rows: StudentTopAverageRow[], fileName: string, sheetName: string) => {
     if (rows.length === 0) return
-    const workbook = XLSX.utils.book_new()
-    const worksheet = XLSX.utils.json_to_sheet(toExportRows(rows))
-    XLSX.utils.book_append_sheet(workbook, worksheet, sheetName)
-    XLSX.writeFile(workbook, fileName)
+    void downloadXlsx([{ name: sheetName, rows: objectsToRows(toExportRows(rows)) }], fileName)
   }
 
   const toExportRows = (rows: StudentTopAverageRow[]) =>
@@ -296,8 +281,6 @@ export default function HoyestSnittView({ data }: Props) {
     }))
 
   const handleExportAllExcel = () => {
-    const workbook = XLSX.utils.book_new()
-
     const sheets: Array<{ name: string; rows: StudentTopAverageRow[] }> = [
       { name: 'Hoyest snitt VG3', rows: topRows },
       { name: 'Snittliste VG1', rows: vg1Rows },
@@ -315,24 +298,16 @@ export default function HoyestSnittView({ data }: Props) {
       sheets.push({ name: 'Upload VG1+VG2 Standpunkt', rows: uploadedCombinedRows })
     }
 
-    let addedSheets = 0
-    sheets.forEach(sheet => {
-      if (sheet.rows.length === 0) return
-      const worksheet = XLSX.utils.json_to_sheet(toExportRows(sheet.rows))
-      XLSX.utils.book_append_sheet(workbook, worksheet, sheet.name)
-      addedSheets += 1
-    })
+    const workbookSheets: SheetData[] = sheets
+      .filter(sheet => sheet.rows.length > 0)
+      .map(sheet => ({ name: sheet.name, rows: objectsToRows(toExportRows(sheet.rows)) }))
 
-    if (addedSheets === 0) return
-    XLSX.writeFile(workbook, 'snittlister_t2_alle.xlsx')
+    if (workbookSheets.length === 0) return
+    void downloadXlsx(workbookSheets, 'snittlister_t2_alle.xlsx')
   }
 
   const parseUploadedFile = async (file: File, expectedVg: 1 | 2): Promise<UploadedListResult> => {
-    const buffer = await file.arrayBuffer()
-    const workbook = XLSX.read(buffer, { type: 'array' })
-    const firstSheetName = workbook.SheetNames[0]
-    if (!firstSheetName) return { fileName: file.name, rows: [] }
-    const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheetName]) as Record<string, unknown>[]
+    const { rows: rawRows } = await readSpreadsheetFile(file)
     const rows = parseUploadedStandpunktRows(rawRows, expectedVg)
     return {
       fileName: file.name,
@@ -352,8 +327,8 @@ export default function HoyestSnittView({ data }: Props) {
         setUploadVg2({ ...parsed, rows: cohortRows })
       }
       setVisibleUploadCombinedCount(20)
-    } catch {
-      setUploadError('Kunne ikke lese filen. Sjekk formatet og prøv igjen.')
+    } catch (err) {
+      setUploadError(describeSpreadsheetError(err, 'Kunne ikke lese filen. Sjekk formatet og prøv igjen.'))
     }
   }
 
@@ -535,7 +510,7 @@ export default function HoyestSnittView({ data }: Props) {
               <span className="block text-xs font-medium text-slate-700 mb-1">VG1-liste</span>
               <input
                 type="file"
-                accept=".xlsx,.xls,.csv"
+                accept=".xlsx,.csv"
                 onChange={event => void handleUploadChange(event.target.files?.[0] ?? null, 1)}
                 className="block w-full text-xs text-slate-700 file:mr-3 file:rounded file:border-0 file:bg-sky-600 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-sky-700"
               />
@@ -547,7 +522,7 @@ export default function HoyestSnittView({ data }: Props) {
               <span className="block text-xs font-medium text-slate-700 mb-1">VG2-liste</span>
               <input
                 type="file"
-                accept=".xlsx,.xls,.csv"
+                accept=".xlsx,.csv"
                 onChange={event => void handleUploadChange(event.target.files?.[0] ?? null, 2)}
                 className="block w-full text-xs text-slate-700 file:mr-3 file:rounded file:border-0 file:bg-sky-600 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-sky-700"
               />

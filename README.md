@@ -6,7 +6,7 @@ A modern web application for tracking student absences and warning letters issue
 
 - **Excel Import**: Upload student absence data and warning letter information
 - **Class Selection**: Filter by class (1STA, 2STA, etc.)
-- **Customizable Threshold**: Adjust the absence percentage threshold (default: 7.5%)
+- **Customizable Threshold**: Adjust the absence percentage threshold (default: 5%)
 - **Student List View**: See all students at risk of excessive absences
   - Displays absence percentage and total hours
   - Shows subjects where students have high absence
@@ -17,10 +17,7 @@ A modern web application for tracking student absences and warning letters issue
   - Teacher contact information
   - Warning letters issued (total, by absence, by grades)
   - Color-coded risk levels (Red: >15%, Amber: >threshold)
-- **Report Export**: Generate CSV reports for selected classes
-  - Customizable absence threshold per report
-  - Preview before export
-  - Includes all relevant student and absence data
+- **Exports**: Excel, Word, PDF and PowerPoint exports for the selected classes
 
 ## Data Structure
 
@@ -44,9 +41,9 @@ A modern web application for tracking student absences and warning letters issue
 
 ## Getting Started
 
-1. **Install Dependencies**:
+1. **Install Dependencies** (exactly as pinned in `package-lock.json`):
    ```bash
-   npm install
+   npm ci
    ```
 
 2. **Start Development Server**:
@@ -73,7 +70,7 @@ A modern web application for tracking student absences and warning letters issue
 5. Adjust the absence threshold using the slider
 6. View the student list with at-risk students
 7. Click on any student to see detailed information
-8. Go to "Export Report" tab to generate reports for selected classes
+8. Use the export menu in the sidebar to download Excel, Word or PDF files
 
 ## Technology Stack
 
@@ -81,20 +78,20 @@ A modern web application for tracking student absences and warning letters issue
 - **TypeScript** - Type-safe JavaScript
 - **Tailwind CSS** - Utility-first CSS framework
 - **Vite** - Fast build tool and dev server
-- **XLSX** - Excel file parsing
+- **ExcelJS** - Excel (.xlsx) reading and writing; CSV is read by a built-in parser (legacy .xls is not supported)
 - **Lucide React** - Icons
 
 ## Data Storage
 
-All data is stored locally in your browser. No data is sent to external servers or databases. Closing the browser will clear the data - use the "Export Report" feature to save important information.
+All data is stored locally in your browser. No data is sent to external servers or databases. Closing the browser, or 30 minutes of inactivity, clears the data - use the exports to save important information.
 
-Production builds (`npm run build`) enforce this with a Content-Security-Policy `<meta>` tag injected by `vite.config.ts`: all network connections (`connect-src 'none'`) and any non-bundled scripts, styles, fonts and frames are blocked. The policy is not applied to `npm run dev`. Keep new code compatible with it: no inline `<script>`, `on*=` handlers or `style="..."` attributes in generated HTML (set styles via `element.style` instead), and no external URLs.
+Production builds (`npm run build`) enforce this with a Content-Security-Policy `<meta>` tag injected by `vite.config.ts`: all network connections (`connect-src 'none'`) and any non-bundled scripts, styles, fonts and frames are blocked. On Vercel, `vercel.json` sends the same policy as an HTTP header, plus `frame-ancestors 'none'`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy`. The policy is not applied to `npm run dev`. Keep new code compatible with it: no inline `<script>`, `on*=` handlers or `style="..."` attributes in generated HTML (set styles via `element.style` instead), and no external URLs.
 
 ## Configuration
 
 The absence threshold can be adjusted:
 - Via the slider in the Settings panel (0-20%)
-- Default: 7.5%
+- Default: 5% (`DEFAULT_ABSENCE_THRESHOLD` in `src/thresholdUtils.ts`)
 - Independent threshold per view/report
 
 ## Browser Compatibility

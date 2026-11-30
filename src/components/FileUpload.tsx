@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import * as XLSX from 'xlsx'
 import { Upload, X, AlertTriangle } from 'lucide-react'
 import type { DataStore, AbsenceRecord, WarningRecord, StudentInfoRecord, PresetRecord } from '../types'
 import { anonymizeData, anonymizeExamRows } from '../anonymizeNames'
 import { normalizeCellText } from '../securityUtils'
 import { inferGenderFromFodselsnummer } from '../studentInfoUtils'
 import { normalizePhone, parseExamFile, type ParsedExamRow } from '../examData'
+import { describeSpreadsheetError, downloadXlsx, readSpreadsheetFile } from '../spreadsheetIO'
 
 const PRESET_TEMPLATE_ROWS = 200
 
@@ -149,10 +149,7 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
 
   const downloadWarningTemplate = () => {
     const headers = ['Type varsel', 'Elevnavn', 'Fødselsdato', 'Klasse', 'Fagkode', 'Faggruppe', 'Fraværsprosent', 'Kontaktansvarlig lærer', 'Avsenders navn', 'Sendt dato']
-    const ws = XLSX.utils.aoa_to_sheet([headers])
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Varsler')
-    XLSX.writeFile(wb, 'varsler_mal.xlsx')
+    void downloadXlsx([{ name: 'Varsler', rows: [headers] }], 'varsler_mal.xlsx')
   }
 
   const downloadPresetTemplate = async () => {
@@ -215,29 +212,13 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
     URL.revokeObjectURL(url)
   }
 
-  const getWarningFileCreatedDate = (workbook: XLSX.WorkBook, file: File): string | undefined => {
-    const workbookAny = workbook as unknown as {
-      Props?: { CreatedDate?: unknown; createdate?: unknown }
-      Custprops?: { CreatedDate?: unknown; createdate?: unknown }
-    }
-
+  const getWarningFileCreatedDate = (workbookCreated: Date | undefined, file: File): string | undefined => {
     if (file.lastModified > 0) {
       return toIsoDate(new Date(file.lastModified))
     }
 
-    const metadataCandidates: unknown[] = [
-      workbookAny.Props?.CreatedDate,
-      workbookAny.Props?.createdate,
-      workbookAny.Custprops?.CreatedDate,
-      workbookAny.Custprops?.createdate,
-    ]
-
-    for (const candidate of metadataCandidates) {
-      const parsed = parseDateCandidate(candidate)
-      if (parsed) return toIsoDate(parsed)
-    }
-
-    return undefined
+    const parsed = parseDateCandidate(workbookCreated)
+    return parsed ? toIsoDate(parsed) : undefined
   }
 
   const hasTokenMatch = (headers: string[], tokenSets: string[][]): boolean =>
@@ -246,9 +227,10 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
   const hasAliasMatch = (headers: string[], aliases: string[]): boolean =>
     aliases.some(a => headers.some(h => normalizeHeader(h) === normalizeHeader(a)))
 
-  const getMissingAbsenceColumns = (sheet: Record<string, any>[]): string[] => {
-    if (sheet.length === 0) return []
-    const headers = Object.keys(sheet[0])
+  // The detection and missing-column checks take the file's header row, not a data row's keys:
+  // empty cells are left out of each row, so e.g. a blank "Fritak i sidemål" would hide that column.
+  const getMissingAbsenceColumns = (headers: string[]): string[] => {
+    if (headers.length === 0) return []
     const missing: string[] = []
     if (!hasAliasMatch(headers, ['navn', 'name', 'student'])) missing.push('Navn')
     if (!hasAliasMatch(headers, ['klasse', 'class', 'gruppe'])) missing.push('Klasse')
@@ -261,9 +243,8 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
     return missing
   }
 
-  const getMissingWarningColumns = (sheet: Record<string, any>[]): string[] => {
-    if (sheet.length === 0) return []
-    const headers = Object.keys(sheet[0])
+  const getMissingWarningColumns = (headers: string[]): string[] => {
+    if (headers.length === 0) return []
     const missing: string[] = []
     if (!hasAliasMatch(headers, ['elevnavn', 'navn', 'name', 'student'])) missing.push('Elevnavn')
     if (!hasAliasMatch(headers, ['klasse', 'klassegruppe', 'class'])) missing.push('Klasse')
@@ -274,9 +255,8 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
     return missing
   }
 
-  const getMissingGradeColumns = (sheet: Record<string, any>[]): string[] => {
-    if (sheet.length === 0) return []
-    const headers = Object.keys(sheet[0])
+  const getMissingGradeColumns = (headers: string[]): string[] => {
+    if (headers.length === 0) return []
     const missing: string[] = []
     if (!hasAliasMatch(headers, ['elev', 'navn', 'student'])) missing.push('Elev')
     if (!hasAliasMatch(headers, ['klasse', 'klassegruppe', 'class'])) missing.push('Klassegruppe')
@@ -288,9 +268,8 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
     return missing
   }
 
-  const getMissingStudentInfoColumns = (sheet: Record<string, any>[]): string[] => {
-    if (sheet.length === 0) return []
-    const headers = Object.keys(sheet[0])
+  const getMissingStudentInfoColumns = (headers: string[]): string[] => {
+    if (headers.length === 0) return []
     const missing: string[] = []
     if (!hasAliasMatch(headers, ['fornavn', 'first name', 'firstname'])) missing.push('Fornavn')
     if (!hasAliasMatch(headers, ['etternavn', 'last name', 'lastname'])) missing.push('Etternavn')
@@ -302,10 +281,8 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
     return missing
   }
 
-  const looksLikeAbsenceWorkbook = (sheet: Record<string, any>[]): boolean => {
-    if (sheet.length === 0) return false
-    const first = sheet[0]
-    const headerKeys = Object.keys(first)
+  const looksLikeAbsenceWorkbook = (headerKeys: string[]): boolean => {
+    if (headerKeys.length === 0) return false
     const normalizedHeaders = headerKeys.map(h => normalizeHeader(h))
     
     const hasNavn = normalizedHeaders.some(h => h.includes('navn'))
@@ -323,10 +300,9 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
     return hasNavn && hasKlasse && hasFagnavn && hasPercent && hasHours
   }
 
-  const looksLikeGradeWorkbook = (sheet: Record<string, any>[]): boolean => {
-    if (sheet.length === 0) return false
-    const first = sheet[0]
-    const headers = Object.keys(first).map(h => normalizeHeader(h))
+  const looksLikeGradeWorkbook = (rawHeaders: string[]): boolean => {
+    if (rawHeaders.length === 0) return false
+    const headers = rawHeaders.map(h => normalizeHeader(h))
     const hasElev = headers.some(h => h === 'elev' || h.includes('elev'))
     const hasGruppe = headers.some(h => h === 'gruppe' || h.includes('gruppe'))
     const hasGrade = headers.some(h => h === 'grade' || h.includes('grade') || h.includes('karakter'))
@@ -359,10 +335,8 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
     }
   }
 
-  const looksLikeWarningWorkbook = (sheet: Record<string, any>[]): boolean => {
-    if (sheet.length === 0) return false
-    const first = sheet[0]
-    const headers = Object.keys(first)
+  const looksLikeWarningWorkbook = (headers: string[]): boolean => {
+    if (headers.length === 0) return false
     const normalized = headers.map(h => normalizeHeader(h))
     const hasFaggruppe = normalized.some(h => h.includes('faggruppe') || h.includes('fagkode') || h.includes('fag'))
     const hasSendt = normalized.some(h => h.includes('sendt') || h.includes('sent'))
@@ -375,20 +349,19 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
 
   // Eksamensregistreringer: separate first/last name plus a grade per subject. The elevfil also
   // has Fornavn/Etternavn but no grade, and the karakterfil has a single Elev column.
-  const looksLikeExamWorkbook = (sheet: Record<string, any>[]): boolean => {
-    if (sheet.length === 0) return false
-    const headers = Object.keys(sheet[0]).map(h => normalizeHeader(h))
+  const looksLikeExamWorkbook = (rawHeaders: string[]): boolean => {
+    if (rawHeaders.length === 0) return false
+    const headers = rawHeaders.map(h => normalizeHeader(h))
     const hasFornavn = headers.some(h => h.includes('fornavn') || h.includes('firstname'))
     const hasEtternavn = headers.some(h => h.includes('etternavn') || h.includes('lastname'))
     const hasGrade = headers.some(h => h.includes('karakter') || h.includes('grade') || h.includes('resultat'))
     const hasSubject = headers.some(h => h.includes('fagkode') || h.includes('fagnavn'))
-    return hasFornavn && hasEtternavn && hasGrade && hasSubject && !looksLikeStudentInfoWorkbook(sheet)
+    return hasFornavn && hasEtternavn && hasGrade && hasSubject && !looksLikeStudentInfoWorkbook(rawHeaders)
   }
 
-  const looksLikeStudentInfoWorkbook = (sheet: Record<string, any>[]): boolean => {
-    if (sheet.length === 0) return false
-    const first = sheet[0]
-    const headers = Object.keys(first).map(h => normalizeHeader(h))
+  const looksLikeStudentInfoWorkbook = (rawHeaders: string[]): boolean => {
+    if (rawHeaders.length === 0) return false
+    const headers = rawHeaders.map(h => normalizeHeader(h))
     const hasFornavn = headers.some(h => h.includes('fornavn') || h.includes('firstname'))
     const hasEtternavn = headers.some(h => h.includes('etternavn') || h.includes('lastname'))
     const hasProgramArea = headers.some(h => h.includes('programomrade') || h.includes('programområde'))
@@ -466,6 +439,7 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
           gender: inferGenderFromFodselsnummer(fodselsnummer),
           programArea: getRowValue(row, ['programområde', 'programomrade', 'program area']),
           sidemalExemption: sidemalValue.toLowerCase().includes('assessment exemption'),
+          kroppsovingExemption: getRowValue(row, ['fritak i kroppsøving', 'fritak i kroppsoving', 'fritak kroppsøving']) !== '',
           intakePoints: getNumericField(row, ['inntakspoeng', 'intake points']),
           phone: normalizePhone(getRowValue(row, ['mobilnummer', 'mobil', 'mobiltelefon', 'telefon', 'tlf', 'phone', 'mobile'])) || undefined,
         }
@@ -473,10 +447,9 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
       .filter(r => r.navn)
   }
 
-  const looksLikePresetWorkbook = (sheet: Record<string, any>[]): boolean => {
-    if (sheet.length === 0) return false
-    const first = sheet[0]
-    const headers = Object.keys(first).map(h => normalizeHeader(h))
+  const looksLikePresetWorkbook = (rawHeaders: string[]): boolean => {
+    if (rawHeaders.length === 0) return false
+    const headers = rawHeaders.map(h => normalizeHeader(h))
     const hasNavn = headers.some(h => h === 'navn' || h.includes('navn'))
     const hasRolle = headers.some(h => h === 'rolle' || h.includes('rolle'))
     const hasKlasser = headers.some(h => h === 'klasser' || h.includes('klasser'))
@@ -529,30 +502,28 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
       let examFile: File | null = null
       for (const file of selectedFiles) {
         try {
-          const buffer = await file.arrayBuffer()
-          const wb = XLSX.read(buffer)
-          const sheetRaw = XLSX.utils.sheet_to_json(
-            wb.Sheets[wb.SheetNames[0]]
-          ) as Record<string, any>[]
+          const { rows: sheetRaw, headers: sheetHeaders, created: workbookCreated } = await readSpreadsheetFile(file)
+          // A header row without data rows is treated as unrecognized, as before
+          const headers = sheetRaw.length > 0 ? sheetHeaders : []
 
-          if (looksLikeAbsenceWorkbook(sheetRaw)) {
-            const missing = getMissingAbsenceColumns(sheetRaw)
+          if (looksLikeAbsenceWorkbook(headers)) {
+            const missing = getMissingAbsenceColumns(headers)
             if (missing.length > 0) missingWarnings.push({ fileName: file.name, fileType: 'Fraværsfil', missing })
             const parsed = parseAbsenceSheet(sheetRaw)
             data.absences = parsed
             detected.add('absence')
-          } else if (looksLikeWarningWorkbook(sheetRaw)) {
-            const missing = getMissingWarningColumns(sheetRaw)
+          } else if (looksLikeWarningWorkbook(headers)) {
+            const missing = getMissingWarningColumns(headers)
             if (missing.length > 0) missingWarnings.push({ fileName: file.name, fileType: 'Varselfil', missing })
             const parsed = parseWarningsSheet(sheetRaw)
             data.warnings = parsed
-            data.warningFileCreatedDate = getWarningFileCreatedDate(wb, file) ?? data.warningFileCreatedDate
+            data.warningFileCreatedDate = getWarningFileCreatedDate(workbookCreated, file) ?? data.warningFileCreatedDate
             detected.add('warnings')
-          } else if (looksLikeExamWorkbook(sheetRaw)) {
+          } else if (looksLikeExamWorkbook(headers)) {
             examFile = file
             detected.add('exam')
-          } else if (looksLikeGradeWorkbook(sheetRaw)) {
-            const missing = getMissingGradeColumns(sheetRaw)
+          } else if (looksLikeGradeWorkbook(headers)) {
+            const missing = getMissingGradeColumns(headers)
             if (missing.length > 0) missingWarnings.push({ fileName: file.name, fileType: 'Karakterfil', missing })
             const parsed = parseGradeSheet(sheetRaw)
             data.grades = parsed.grades
@@ -562,22 +533,22 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
             const topSkoleår = Array.from(skYearCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0]
             if (topSkoleår) data.skoleår = topSkoleår.replace(/[^0-9A-Za-z]/g, '')
             detected.add('grades')
-          } else if (looksLikeStudentInfoWorkbook(sheetRaw)) {
-            const missing = getMissingStudentInfoColumns(sheetRaw)
+          } else if (looksLikeStudentInfoWorkbook(headers)) {
+            const missing = getMissingStudentInfoColumns(headers)
             if (missing.length > 0) missingWarnings.push({ fileName: file.name, fileType: 'Elevfil', missing })
             const parsed = parseStudentInfoSheet(sheetRaw)
             data.studentInfo = parsed
             detected.add('studentInfo')
-          } else if (looksLikePresetWorkbook(sheetRaw)) {
+          } else if (looksLikePresetWorkbook(headers)) {
             const parsed = parsePresetSheet(sheetRaw)
             if (onPresetImport && parsed.length > 0) onPresetImport(parsed)
             detected.add('preset')
           } else {
             // File wasn't recognized — try each type's full column check to find the closest match
-            const absenceMissing = getMissingAbsenceColumns(sheetRaw)
-            const warningMissing = getMissingWarningColumns(sheetRaw)
-            const gradeMissing = getMissingGradeColumns(sheetRaw)
-            const studentMissing = getMissingStudentInfoColumns(sheetRaw)
+            const absenceMissing = getMissingAbsenceColumns(headers)
+            const warningMissing = getMissingWarningColumns(headers)
+            const gradeMissing = getMissingGradeColumns(headers)
+            const studentMissing = getMissingStudentInfoColumns(headers)
             const candidates = [
               { fileType: 'Fraværsfil', missing: absenceMissing },
               { fileType: 'Varselfil', missing: warningMissing },
@@ -593,7 +564,7 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
           }
         } catch (err) {
           console.error('Error processing file:', err)
-          // Continue with next file
+          missingWarnings.push({ fileName: file.name, fileType: 'Kunne ikke leses', missing: [describeSpreadsheetError(err, 'Filen kunne ikke leses')] })
           continue
         }
       }
@@ -716,7 +687,7 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
           <input
             type="file"
             multiple
-            accept=".xlsx,.xls,.csv"
+            accept=".xlsx,.csv"
             onChange={e => handleFileSelect(e.currentTarget.files!)}
             className="hidden"
             id="file-input"
@@ -731,7 +702,7 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
               {loading ? 'Behandler...' : 'Klikk for å velge filer'}
             </p>
             <p className="text-sm text-slate-400 mt-1">
-              eller dra dem hit &middot; XLSX, XLS, CSV
+              eller dra dem hit &middot; XLSX, CSV
             </p>
           </label>
         </div>
@@ -755,7 +726,7 @@ export default function FileUpload({ onDataImport, onPresetImport, onOpenKarakte
             { key: 'absence', label: 'Fravær', sub: 'Fraværsrapport', cols: ['Navn', 'Klasse', 'Fagnavn', 'Faggruppe', 'H1+H2 % udok. fravær', 'H1+H2 timer udok. fravær', 'Lærer', 'Kontaktlærer', 'Avbrudd i skoleåret'] },
             { key: 'warnings', label: 'Varsler', sub: 'Varseloversikt*', cols: ['Elevnavn', 'Klasse', 'Faggruppe', 'Type varsel', 'Sendt dato', 'Fødselsdato'] },
             { key: 'grades', label: 'Karakterer', sub: 'Karakterrapport', cols: ['Elev', 'Klassegruppe', 'Gruppe', 'Fagkode', 'Karakter', 'Faglærer', 'Halvår'] },
-            { key: 'studentInfo', label: 'Elevfil', sub: 'Elevliste', cols: ['Fornavn', 'Etternavn', 'Fødselsdato', 'Programområde', 'Fritak i sidemål', 'Inntakspoeng', 'Klasse', 'Fødselsnummer (valgfri)', 'Mobilnummer (valgfri)'] },
+            { key: 'studentInfo', label: 'Elevfil', sub: 'Elevliste', cols: ['Fornavn', 'Etternavn', 'Fødselsdato', 'Programområde', 'Fritak i sidemål', 'Inntakspoeng', 'Klasse', 'Fødselsnummer (valgfri)', 'Mobilnummer (valgfri)', 'Fritak i kroppsøving (valgfri)'] },
             { key: 'exam', label: 'Eksamensregistreringer', sub: 'Valgfri', cols: ['Fornavn', 'Etternavn', 'Fagkode', 'Fagnavn', 'Karakter'] },
             { key: 'preset', label: 'Preset-fil', sub: 'Valgfri', cols: ['Navn', 'Rolle', 'Klasser'] },
           ] as const).map(({ key, label, sub, cols }) => {

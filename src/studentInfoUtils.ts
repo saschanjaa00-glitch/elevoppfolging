@@ -7,14 +7,34 @@ export const normalizeMatch = (value: string): string =>
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '')
 
+const FNR_CONTROL_WEIGHTS_1 = [3, 7, 6, 1, 8, 9, 4, 5, 2]
+const FNR_CONTROL_WEIGHTS_2 = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2]
+
+// Mod-11 control digit; null when the remainder gives 10, which no valid number has.
+const fnrControlDigit = (digits: number[], weights: number[]): number | null => {
+  const remainder = weights.reduce((sum, weight, index) => sum + weight * digits[index], 0) % 11
+  const control = remainder === 0 ? 0 : 11 - remainder
+  return control === 10 ? null : control
+}
+
+// Returns the 11-digit fødselsnummer (also D- and H-numbers), or null when it is not valid.
+export const normalizeFodselsnummer = (value: string): string | null => {
+  let digits = (value ?? '').replace(/\D/g, '')
+  // Excel drops the leading zero (birth day 01–09) when the column is stored as numbers.
+  if (digits.length === 10) digits = `0${digits}`
+  if (digits.length !== 11) return null
+
+  const numbers = Array.from(digits, Number)
+  if (fnrControlDigit(numbers, FNR_CONTROL_WEIGHTS_1) !== numbers[9]) return null
+  if (fnrControlDigit(numbers, FNR_CONTROL_WEIGHTS_2) !== numbers[10]) return null
+  return digits
+}
+
+// The 9th digit is even for girls and odd for boys. Invalid numbers give null (unknown) instead of a guess.
 export const inferGenderFromFodselsnummer = (value: string): StudentGender | null => {
-  const digits = (value ?? '').replace(/\D/g, '')
-  if (digits.length < 9) return null
-
-  const ninthDigit = Number(digits[8])
-  if (!Number.isInteger(ninthDigit)) return null
-
-  return ninthDigit % 2 === 0 ? 'girl' : 'boy'
+  const fodselsnummer = normalizeFodselsnummer(value)
+  if (!fodselsnummer) return null
+  return Number(fodselsnummer[8]) % 2 === 0 ? 'girl' : 'boy'
 }
 
 // How many of the pupils shown have a gender, i.e. a valid fødselsnummer in the Elevfil.
@@ -43,7 +63,7 @@ export const describeGenderCoverage = ({ studentInfoLoaded, total, withGender }:
   if (missing > 0) {
     return {
       available: true,
-      message: `${missing} av ${total} elever mangler fødselsnummer eller finnes ikke i elevfilen, og er ikke med i kjønnssnittet.`,
+      message: `${missing} av ${total} elever mangler gyldig fødselsnummer eller finnes ikke i elevfilen, og er ikke med i kjønnssnittet.`,
     }
   }
   return { available: true, message: 'Kjønn leses fra fødselsnummeret i elevfilen.' }
@@ -110,6 +130,21 @@ export const normalizeSubjectGroupKey = (value: string): string => {
 
 export const isNorskSubject = (subject: string): boolean =>
   normalizeMatch(subject).includes('norsk')
+
+// Kroppsøving vg1–vg3 in all its fagnavn variants ("Kroppsøving vg1", "Kroppsøving, vg2", …).
+export const isKroppsovingSubject = (subject: string): boolean =>
+  /^kropps[øo]ving\b/i.test((subject ?? '').trim())
+
+// "F" tag: the pupil has fritak i kroppsøving, shown on the pupil's Kroppsøving subject.
+export const KROPPSOVING_EXEMPTION_TAG = 'F'
+export const KROPPSOVING_EXEMPTION_TITLE = 'Fritak i kroppsøving'
+
+export const showsKroppsovingExemption = (subject: string, kroppsovingExemption: boolean | undefined): boolean =>
+  Boolean(kroppsovingExemption) && isKroppsovingSubject(subject)
+
+// Subject label for text exports (Excel/Word): "Kroppsøving vg2 (F)".
+export const subjectWithExemptionTag = (subject: string, kroppsovingExemption: boolean | undefined): string =>
+  showsKroppsovingExemption(subject, kroppsovingExemption) ? `${subject} (${KROPPSOVING_EXEMPTION_TAG})` : subject
 
 export const hasTalentProgramTag = (className: string, programArea?: string): boolean => {
   if (!programArea) return false

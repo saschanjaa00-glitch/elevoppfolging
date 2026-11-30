@@ -9,7 +9,7 @@ Oppfølging is a student absence and performance tracking web application. It al
 - **Frontend**: React 19 with TypeScript
 - **Build Tool**: Vite
 - **Styling**: Tailwind CSS
-- **Data Parsing**: XLSX library
+- **Data Parsing**: ExcelJS for .xlsx and a built-in CSV parser (`src/spreadsheetIO.ts`); legacy .xls is not supported
 - **Icons**: Lucide React
 
 ## Project Structure
@@ -19,9 +19,10 @@ src/
 ├── components/
 │   ├── FileUpload.tsx       # Excel file import and parsing
 │   ├── ClassSelector.tsx    # Class selection dropdown
-│   ├── StudentList.tsx      # List of at-risk students
-│   ├── StudentDetail.tsx    # Individual student details
-│   └── ReportExport.tsx     # CSV report generation
+│   ├── StudentList.tsx      # List of at-risk students and their exports
+│   └── StudentDetail.tsx    # Individual student details
+├── spreadsheetIO.ts         # .xlsx/.csv reading and .xlsx writing (in memory)
+├── thresholdUtils.ts        # Default fraværsgrense (5 %) and threshold rule
 ├── App.tsx                  # Main application component
 ├── types.ts                 # TypeScript type definitions
 ├── main.tsx                 # Application entry point
@@ -40,7 +41,7 @@ src/
    - Dynamically extracts class list from imported data
 
 3. **Absence Analysis**
-   - Adjustable threshold (default 7.5%)
+   - Adjustable threshold (default 5 %, `DEFAULT_ABSENCE_THRESHOLD` in `src/thresholdUtils.ts`)
    - Color-coded risk levels (Amber >threshold, Red >15%)
    - Special handling for "Avbrudd" (discontinued) students
 
@@ -50,10 +51,9 @@ src/
    - Warning letter counts by type
    - Aggregated absence data
 
-5. **Report Export**
-   - CSV format export for selected classes
+5. **Exports**
+   - Excel, Word, PDF and PowerPoint exports for the selected classes
    - Customizable absence threshold
-   - Preview table before export
 
 ## Data Model
 
@@ -86,6 +86,7 @@ src/
 
 ## Available Scripts
 
+- `npm ci` - Install dependencies exactly as pinned in `package-lock.json` (use this, not `npm install`, so integrity hashes and the `overrides` pin are enforced)
 - `npm run dev` - Start development server
 - `npm run build` - Build for production
 - `npm run preview` - Preview production build
@@ -122,6 +123,6 @@ src/
 ## Important Notes
 
 - All data is stored in-browser memory only
-- No network requests are made
-- Data is cleared when browser is closed unless explicitly saved
-- CSV exports preserve data for future reference
+- No network requests are made (enforced by the CSP in `vite.config.ts` and the matching headers in `vercel.json`)
+- Data is cleared when browser is closed or after 30 minutes of inactivity
+- Exports (Excel, Word, PDF) are the only way data leaves the browser, and only when the user downloads them
