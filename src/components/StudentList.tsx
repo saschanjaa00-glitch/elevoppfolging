@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useImperativeHandle, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useState } from 'react'
 import type { Ref } from 'react'
 import type { AbsenceRecord, DataStore, PresetRecord, StudentAbsenceSummary } from '../types'
 import { Eye, X, FileText } from 'lucide-react'
@@ -26,6 +26,9 @@ import { compareDateStrings, formatDateDdMmYyyy, parseFlexibleDate, todayDdMmYyy
 import { sanitizeFilenamePart } from '../securityUtils'
 import { DEFAULT_ABSENCE_THRESHOLD, meetsThreshold } from '../thresholdUtils'
 import { annualHoursOf } from '../gradeAbsenceUtils'
+import { buildMissingWarningEntries, groupMissingWarningsByTeacher } from '../missingWarningsUtils'
+import type { MissingWarningEntry } from '../missingWarningsUtils'
+import MissingWarningsMessages from './MissingWarningsMessages'
 
 interface StudentListProps {
   data: DataStore
@@ -67,6 +70,7 @@ export interface StudentListExportHandle {
   exportOppfolgingsark: () => void
   openOppfolgingsoversikt: () => void
   exportMissingWarnings: (mode: 'detailed' | 'summary') => void
+  openMissingWarningsMessages: () => void
 }
 
 const LOW_GRADES = ['IV', '1', '2']
@@ -190,6 +194,9 @@ export default function StudentList({
   // People unticked in the per-person list, keyed by rolle + navn.
   const [samletExcluded, setSamletExcluded] = useState<string[]>([])
   const [isExportingSamlet, setIsExportingSamlet] = useState(false)
+  const [showMissingMessages, setShowMissingMessages] = useState(false)
+  // Kept while the list is mounted so the green "sent" marks survive closing and reopening the page.
+  const [copiedMessageTeachers, setCopiedMessageTeachers] = useState<ReadonlySet<string>>(() => new Set())
   const deferredStudentSearch = useDeferredValue(studentSearch)
   const selectedClassSet = useMemo(() => new Set(selectedClasses), [selectedClasses])
   const classData = useMemo(
@@ -1091,80 +1098,7 @@ export default function StudentList({
       TextRun,
     } = await loadDocx()
 
-    type MissingWarningEntry = {
-      teacher: string
-      subject: string
-      subjectGroup: string
-      studentName: string
-      percentageAbsence: number
-      grunnlagWarningDate: string | null
-    }
-
-    const selectedClassSet = new Set(selectedClasses)
-    const warningMap = new Map<string, Array<{ warningType: string; sentDate: string }>>()
-
-    data.warnings.forEach(w => {
-      const key = buildStudentSubjectKey(w.navn, w.class, w.subjectGroup)
-      if (!warningMap.has(key)) warningMap.set(key, [])
-      warningMap.get(key)!.push({ warningType: w.warningType, sentDate: w.sentDate })
-    })
-
-    // Build subject teacher lookup from grades/vurderinger file (student+subjectGroup -> faglærer)
-    const gradeTeacherMap = new Map<string, string>()
-    data.grades.forEach(g => {
-      if (!g.subjectTeacher) return
-      const resolvedClass = g.class?.trim() || resolveClassFromSubjectLookup(absenceSubjectClassLookup, g.navn, g.subjectGroup)
-      if (!resolvedClass) return
-      const key = buildStudentSubjectKey(g.navn, resolvedClass, g.subjectGroup)
-      if (!gradeTeacherMap.has(key)) gradeTeacherMap.set(key, g.subjectTeacher)
-    })
-
-    const dedupedEntries = new Map<string, MissingWarningEntry>()
-
-    data.absences
-      .filter(record => selectedClassSet.has(record.class) && meetsThreshold(record.percentageAbsence, threshold))
-      .forEach(record => {
-        const studentNorm = normalizeMatch(record.navn)
-        const subjectGroupNorm = normalizeSubjectGroupKey(record.subjectGroup)
-        const warningKey = buildStudentSubjectKey(record.navn, record.class, record.subjectGroup)
-        const warnings = warningMap.get(warningKey) ?? []
-
-        const hasFravaerWarning = warnings.some(w => w.warningType.toLowerCase().includes('frav'))
-        if (hasFravaerWarning) return
-
-        const grunnlagWarningDates = warnings
-          .filter(w => {
-            const type = w.warningType.toLowerCase()
-            return type.includes('vurdering') || type.includes('grunnlag')
-          })
-          .map(w => formatDateDdMmYyyy(w.sentDate))
-
-        const latestGrunnlagWarningDate = grunnlagWarningDates.length > 0
-          ? [...grunnlagWarningDates].sort((a, b) => compareDateStrings(b, a))[0]
-          : null
-
-        // Prefer faglærer from vurderinger file; fall back to absence file teacher
-        const gradeTeacher = gradeTeacherMap.get(buildStudentSubjectKey(record.navn, record.class, record.subjectGroup))
-        const resolvedTeacher = resolveTeacher(record.subject, gradeTeacher ?? record.teacher ?? '').trim() || 'Ukjent'
-
-        const dedupKey = `${studentNorm}::${subjectGroupNorm}::${normalizeMatch(resolvedTeacher)}`
-
-        const nextEntry: MissingWarningEntry = {
-          teacher: resolvedTeacher,
-          subject: record.subject,
-          subjectGroup: record.subjectGroup,
-          studentName: record.navn,
-          percentageAbsence: record.percentageAbsence,
-          grunnlagWarningDate: latestGrunnlagWarningDate,
-        }
-
-        const existing = dedupedEntries.get(dedupKey)
-        if (!existing || nextEntry.percentageAbsence > existing.percentageAbsence) {
-          dedupedEntries.set(dedupKey, nextEntry)
-        }
-      })
-
-    const entries = Array.from(dedupedEntries.values())
+    const entries = buildMissingWarningEntries(data, selectedClasses, threshold)
     if (entries.length === 0) return
 
     const entriesByTeacher = new Map<string, MissingWarningEntry[]>()
@@ -2143,9 +2077,31 @@ export default function StudentList({
     exportOppfolgingsark: () => void generateOppfolgingsarkForUtvalg(),
     openOppfolgingsoversikt: () => setShowOversiktModal(true),
     exportMissingWarnings: mode => void generateMissingWarningsDocx(mode),
+    openMissingWarningsMessages: () => {
+      if (missingWarningsOnly) setShowMissingMessages(true)
+    },
   }))
 
   const closeOversiktModal = () => setShowOversiktModal(false)
+  const closeMissingMessages = useCallback(() => setShowMissingMessages(false), [])
+  const markMessageCopied = useCallback((teacher: string) => {
+    setCopiedMessageTeachers(current => new Set(current).add(teacher))
+  }, [])
+  const missingMessageGroups = useMemo(
+    () => showMissingMessages
+      ? groupMissingWarningsByTeacher(buildMissingWarningEntries(data, selectedClasses, threshold))
+      : [],
+    [showMissingMessages, data, selectedClasses, threshold]
+  )
+  const missingMessagesModal = showMissingMessages && missingWarningsOnly && (
+    <MissingWarningsMessages
+      groups={missingMessageGroups}
+      threshold={threshold}
+      copiedTeachers={copiedMessageTeachers}
+      onCopied={markMessageCopied}
+      onClose={closeMissingMessages}
+    />
+  )
 
   // One file per person in the selected Rolle filters, each with the listed students in that person's classes.
   const samletPeople = presets
@@ -2359,6 +2315,7 @@ export default function StudentList({
     return (
       <>
         {oversiktModal}
+        {missingMessagesModal}
         <div className="card p-12 text-center">
           <div className="flex justify-center mb-4">
             <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
@@ -2378,6 +2335,7 @@ export default function StudentList({
     <div className="space-y-4">
       {oversiktModal}
       {samletDialog}
+      {missingMessagesModal}
       {/* Print header — only visible when printing */}
       <div className="print-header hidden">
         <h1 className="text-lg font-bold text-slate-900">Oppfølging - Elever</h1>

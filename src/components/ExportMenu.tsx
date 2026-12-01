@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AlertTriangle, FileSpreadsheet, FileText, Printer } from 'lucide-react'
+import { AlertTriangle, FileSpreadsheet, FileText, MessageSquare, Printer } from 'lucide-react'
 import type { PresetRecord } from '../types'
 import { isAdviserRole } from '../teacherMatrixPrint'
 import type { StudentListExportHandle } from './StudentList'
@@ -19,13 +19,14 @@ interface ExportMenuProps {
   onPrintLaererliste: (minStudents: number | null, maxMeetings: number | null) => void
 }
 
-type ExportFormat = 'PDF' | 'Word' | 'Excel' | 'Utskrift'
+type ExportFormat = 'PDF' | 'Word' | 'Excel' | 'Utskrift' | 'Side'
 
 const FORMAT_ICON: Record<ExportFormat, ReactNode> = {
   PDF: <Printer className="w-4 h-4 shrink-0" />,
   Word: <FileText className="w-4 h-4 shrink-0" />,
   Excel: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
   Utskrift: <Printer className="w-4 h-4 shrink-0" />,
+  Side: <MessageSquare className="w-4 h-4 shrink-0" />,
 }
 
 function ExportButton({ label, format, onClick, disabled, title, expanded }: {
@@ -132,6 +133,9 @@ export default function ExportMenu({
               onClick={() => getListActions()?.exportMissingWarnings('detailed')} />
             <ExportButton label="Manglende varsler – oppsummert" format="Word" disabled={listEmpty} title={listTitle}
               onClick={() => getListActions()?.exportMissingWarnings('summary')} />
+            <ExportButton label="Manglende varsler – meldinger" format="Side" disabled={listEmpty}
+              title={listTitle ?? 'Interaktiv side med én kopierbar melding per faglærer'}
+              onClick={() => getListActions()?.openMissingWarningsMessages()} />
           </>
         )}
       </Section>
